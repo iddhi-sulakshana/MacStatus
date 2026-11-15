@@ -27,10 +27,25 @@ final class PowerMonitor {
         let maximum = asInt(props["MaxCapacity"]) ?? 100
         energy.batteryPercent = maximum > 100 ? current * 100 / maximum : current
 
-        // Signed: positive while charging, negative while discharging.
-        let millivolts = Double(asInt(props["Voltage"]) ?? 0)
-        let milliamps = Double(asSignedInt64(props["InstantAmperage"]) ?? asSignedInt64(props["Amperage"]) ?? 0)
-        energy.batteryWatts = millivolts * milliamps / 1_000_000
+        // Signed: positive while charging, negative while discharging. Live from the SMC when it answers:
+        // AppleSmartBattery's copy is up to a minute old, and reads 0 W right after a plug or unplug.
+        if let smc, let millivolts = smc.batteryVoltage(), let milliamps = smc.batteryCurrent() {
+            energy.batteryWatts = Double(millivolts) * Double(milliamps) / 1_000_000
+            // Time to full while charging; time to empty whenever the battery is draining,
+            // which includes a charger too weak for the load.
+            if energy.state == .charging {
+                energy.minutesRemaining = smc.batteryMinutesToFull()
+            } else if energy.batteryWatts < -0.05 {
+                energy.minutesRemaining = smc.batteryMinutesToEmpty()
+            }
+        } else {
+            let millivolts = Double(asInt(props["Voltage"]) ?? 0)
+            let milliamps = Double(asSignedInt64(props["InstantAmperage"]) ?? asSignedInt64(props["Amperage"]) ?? 0)
+            energy.batteryWatts = millivolts * milliamps / 1_000_000
+            if let minutes = asInt(props["TimeRemaining"]), minutes > 0, minutes < 65535 {
+                energy.minutesRemaining = minutes
+            }
+        }
 
         if let design = asInt(props["DesignCapacity"]), design > 0,
            let full = asInt(props["NominalChargeCapacity"]) ?? asInt(props["AppleRawMaxCapacity"]) {
@@ -38,9 +53,6 @@ final class PowerMonitor {
         }
         energy.cycleCount = asInt(props["CycleCount"])
         energy.batteryTemperature = asDouble(props["Temperature"]).map { $0 / 100 }
-        if let minutes = asInt(props["TimeRemaining"]), minutes > 0, minutes < 65535 {
-            energy.minutesRemaining = minutes
-        }
 
         let telemetry = props["PowerTelemetryData"] as? [String: Any]
         if isPlugged {

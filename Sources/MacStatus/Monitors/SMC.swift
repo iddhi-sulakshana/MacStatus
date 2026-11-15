@@ -50,6 +50,22 @@ final class SMC {
     /// Power drawn from the DC input (the charger) in watts.
     func adapterPower() -> Double? { readFloat("PDTR").map { max(0, $0) } }
 
+    // Battery, live. AppleSmartBattery republishes its own copy only about once a minute, and on plug/unplug it
+    // resets current to 0 and time remaining to 65535 until the next round, so the popup reads these instead.
+    // Checked against AppleSmartBattery on an M4: Apple Silicon stores them little-endian.
+
+    /// Battery current in mA: positive while charging, negative while discharging.
+    func batteryCurrent() -> Int? { readUInt16LE("B0AC", type: "si16").map { Int(Int16(bitPattern: $0)) } }
+
+    /// Battery voltage in mV. nil if implausible, which would mean this chip stores it differently.
+    func batteryVoltage() -> Int? {
+        readUInt16LE("B0AV", type: "ui16").map(Int.init).flatMap { (5_000...20_000).contains($0) ? $0 : nil }
+    }
+
+    /// The battery's own estimates in minutes. nil when not applicable (the SMC reports 65535).
+    func batteryMinutesToEmpty() -> Int? { minutes("B0TE") }
+    func batteryMinutesToFull() -> Int? { minutes("B0TF") }
+
     func cpuTemperature() -> Double? { average(of: cpuTemperatureKeys) }
     func gpuTemperature() -> Double? { average(of: gpuTemperatureKeys) }
 
@@ -86,6 +102,17 @@ final class SMC {
               let bytes = readBytes(key: key), bytes.count == 4 else { return nil }
         let raw = bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
         return Double(Float(bitPattern: raw))
+    }
+
+    private func readUInt16LE(_ name: String, type: String) -> UInt16? {
+        let key = SMC.fourCC(name)
+        guard let info = keyInfo(key), info.type == SMC.fourCC(type), info.size == 2,
+              let bytes = readBytes(key: key), bytes.count == 2 else { return nil }
+        return UInt16(bytes[1]) << 8 | UInt16(bytes[0])
+    }
+
+    private func minutes(_ name: String) -> Int? {
+        readUInt16LE(name, type: "ui16").flatMap { $0 > 0 && $0 < 65535 ? Int($0) : nil }
     }
 
     private func keyInfo(_ key: UInt32) -> KeyInfo? {
