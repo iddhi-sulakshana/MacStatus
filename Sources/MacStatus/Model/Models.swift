@@ -121,6 +121,13 @@ struct ProcessUsage: Identifiable, Equatable, Sendable {
     var memory: UInt64    // physical footprint, bytes
 }
 
+struct NetworkProcessUsage: Identifiable, Equatable, Sendable {
+    var id: String { name }
+    var name: String
+    var download: Double  // bytes per second
+    var upload: Double
+}
+
 struct DiskStats: Identifiable, Equatable, Sendable {
     var id: UInt64
     var name: String
@@ -143,6 +150,8 @@ struct SystemSnapshot: Equatable, Sendable {
     var energy = EnergyStats()
     var topCPU: [ProcessUsage] = []
     var topMemory: [ProcessUsage] = []
+    var topDownload: [NetworkProcessUsage] = []
+    var topUpload: [NetworkProcessUsage] = []
     var disks: [DiskStats] = []
 }
 

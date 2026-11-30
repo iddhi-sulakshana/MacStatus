@@ -13,6 +13,7 @@ final class Sampler: @unchecked Sendable {
     private let power = PowerMonitor()
     private let disks = DiskMonitor()
     private let processes = ProcessMonitor()
+    private let processNetwork = ProcessNetworkMonitor()
     private lazy var smc = SMC()
     private lazy var hid = HIDSensors()
 
@@ -52,6 +53,9 @@ final class Sampler: @unchecked Sendable {
             let result = processes.sample()
             snapshot.topCPU = result.cpu
             snapshot.topMemory = result.memory
+            let network = processNetwork.sample(resolveName: processes.name(of:))
+            snapshot.topDownload = network.download
+            snapshot.topUpload = network.upload
 
             var details = connection.sample()
             details.publicIP = publicIP.lookup(networkKey: details.networkKey, wantsIPv6: details.localIPv6 != nil, force: force)

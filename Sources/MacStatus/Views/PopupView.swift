@@ -22,7 +22,8 @@ struct PopupContent: View {
                 GPUCard(gpu: snapshot.gpu, history: history.gpu)
             }
             MemoryCard(memory: snapshot.memory)
-            ProcessesCard(topCPU: snapshot.topCPU, topMemory: snapshot.topMemory)
+            ProcessesCard(topCPU: snapshot.topCPU, topMemory: snapshot.topMemory,
+                          topDownload: snapshot.topDownload, topUpload: snapshot.topUpload)
             EnergyCard(energy: snapshot.energy)
             NetworkCard(network: snapshot.network, connection: snapshot.connection,
                         uploadHistory: history.upload, downloadHistory: history.download)

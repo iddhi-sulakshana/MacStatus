@@ -66,6 +66,9 @@ final class ProcessMonitor {
         return Result(cpu: Array(topCPU), memory: Array(topMemory))
     }
 
+    /// App name of a pid seen by the last `sample()`, nil when libproc couldn't read it (root daemons).
+    func name(of pid: pid_t) -> String? { names[pid]?.name }
+
     // MARK: Helpers
 
     private func allPIDs() -> [pid_t] {
