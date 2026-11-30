@@ -60,6 +60,8 @@ final class Sampler: @unchecked Sendable {
             var details = connection.sample()
             details.publicIP = publicIP.lookup(networkKey: details.networkKey, wantsIPv6: details.localIPv6 != nil, force: force)
             snapshot.connection = details
+
+            snapshot.chargeLimit = snapshot.energy.hasBattery ? ChargeHelper.state() : .unknown
         }
 
         latest = snapshot
@@ -97,6 +99,29 @@ final class StatsStore: ObservableObject {
     func refresh() {
         forceRequested.withLock { $0 = true }
         queue.async { [weak self] in self?.tick() }
+    }
+
+    // MARK: Charge limit
+
+    /// Sends the new limit to the helper, then refreshes so the popup shows what the helper actually applied.
+    func setChargeLimit(_ percent: Int) {
+        queue.async { [weak self] in
+            if let error = ChargeHelper.setLimit(percent) { NSLog("MacStatus: charge limit: %@", error) }
+            self?.tick()
+        }
+    }
+
+    /// Installs (or updates) or removes the helper. The administrator prompt blocks, so it runs off the sampler queue.
+    func installChargeHelper() { runHelperChange { ChargeHelper.install() } }
+    func removeChargeHelper() { runHelperChange { ChargeHelper.uninstall() } }
+
+    private func runHelperChange(_ change: @escaping @Sendable () -> Bool) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            _ = change()
+            // launchd needs a moment to start the daemon and open its socket.
+            Thread.sleep(forTimeInterval: 1)
+            self?.queue.async { self?.tick() }
+        }
     }
 
     nonisolated private func tick() {

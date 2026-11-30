@@ -24,10 +24,10 @@ The menu bar item shows the **live system power draw** and **CPU temperature** s
 | **Header** | The MacStatus logo, chip name and core count, the connected charger, the system's thermal state, **Refresh** and **Quit** |
 | **CPU** and **GPU** | Utilisation with a short history, user / system split, performance and efficiency cores, GPU memory and core count, temperatures |
 | **Memory** | Used and total, memory pressure, and a bar split into app, wired, compressed and cached |
-| **Top processes** | The five busiest by CPU and by memory, side by side. Rows are grouped by app bundle |
-| **Energy and power** | Battery level and power, charger input and rating, total system draw, battery health, cycle count, temperature, time remaining or time to full |
+| **Energy and power** | Battery level and power, charger input and rating, total system draw, battery health, cycle count, temperature, time remaining or time to full, and the **charge limit** slider (see below) |
 | **Network** | Connection type (Wi-Fi, Ethernet, VPN), download and upload speed with a shared history chart, traffic totals. On Wi-Fi: network name, signal, channel and band, link rate; on Ethernet: adapter and link speed. **Public** IP, ISP, ASN and location, and **local** IP and subnet, router, DNS and MAC address. Click an address to copy it |
 | **Disks** | One card per connected disk: name, model, capacity used, read and write speed, temperature |
+| **Top processes** | The five busiest apps by CPU, by memory, by download and by upload. Rows are grouped by app bundle |
 
 The energy card's colour tells you what the battery is doing at a glance:
 
@@ -37,9 +37,27 @@ The energy card's colour tells you what the battery is doing at a glance:
 | Discharging | red |
 | Plugged in, not charging | blue |
 
-The right-click menu has **Refresh Now**, **Launch at Login** and **Quit MacStatus**.
+The right-click menu has **Refresh Now**, **Launch at Login**, **Remove Charge Limit Helper…** (once it is installed) and **Quit MacStatus**.
 
 **Wi-Fi name.** macOS only reveals the Wi-Fi network name to apps that may use Location Services. Click **Show name** in the network card to allow it; MacStatus never reads your location. Until then the rest of the Wi-Fi details still show.
+
+## Charge limit
+
+The slider at the bottom of the energy card stops charging at a level you pick, from 20% to 100% in steps of 5 (100% = no limit). Once the battery reaches the limit, charging pauses and the Mac runs from the charger, so the level holds. Charging resumes when the battery drops 2% below the limit.
+
+Pausing charging means writing the SMC, which needs root, so the first time you click **Set Up…** macOS asks for an administrator password. That installs a small helper, `MacStatusChargeHelper`, as a LaunchDaemon:
+
+| File | What it is |
+| --- | --- |
+| `/Library/PrivilegedHelperTools/dev.iddhi.MacStatus.ChargeHelper` | the helper, copied out of the app bundle |
+| `/Library/LaunchDaemons/dev.iddhi.MacStatus.ChargeHelper.plist` | keeps it running |
+| `/Library/Application Support/MacStatus/charge-limit` | the limit you picked |
+| `/var/run/dev.iddhi.MacStatus.ChargeHelper.sock` | how the app talks to it. Anyone can read the status; only the logged-in user can change the limit |
+| `/var/log/dev.iddhi.MacStatus.ChargeHelper.log` | a line each time it pauses or resumes charging |
+
+It uses the SMC key `CHTE` (Apple Silicon firmware from macOS 15 on). **Remove Charge Limit Helper…** in the right-click menu deletes all of the above. Whenever the helper stops or is removed, it turns charging back on first.
+
+Limits: it can't act while the Mac sleeps, so a Mac that goes to sleep while charging can charge past the limit overnight (the limit applies again on wake; if charging was already paused, it stays paused). And it holds the level rather than draining it: at 90% with an 80% limit, it stays at 90% while plugged in. After an update that changes the helper, the row offers **Update…**.
 
 ## Requirements
 
@@ -70,7 +88,7 @@ Everything is sampled once a second. The one exception is the process list, whic
 
 ## Where the numbers come from
 
-Everything is read without root.
+Everything is read without root. The only thing that needs root is pausing charging for the [charge limit](#charge-limit).
 
 | Value | Source |
 | --- | --- |
@@ -81,6 +99,7 @@ Everything is read without root.
 | External NVMe temperature | The drive's `NVMeSMARTLib` plug-in, cached for 10 s |
 | Battery health, cycles, temperature | `AppleSmartBattery` |
 | Processes | `libproc` |
+| Network traffic per app | `/usr/bin/nettop`, run once per second while the popup is open, diffed per process. Loopback traffic is left out |
 | Network speed and totals | 64-bit interface counters from `sysctl` `NET_RT_IFLIST2`, summed over the physical `en*` interfaces |
 | Connection, addresses, router, DNS | The SystemConfiguration dynamic store (`State:/Network/Global/IPv4`, `.../DNS`, `.../Interface/<if>/IPv4`) |
 | Wi-Fi signal, channel, rate, name | `CoreWLAN`. The name needs Location Services permission |
@@ -92,7 +111,8 @@ Everything is read without root.
 
 **Known limits.**
 
-- `libproc` can only read about 300 of the roughly 470 processes without root. Root daemons such as `WindowServer` and `kernel_task` are missing from the top-processes list.
+- `libproc` can only read about 300 of the roughly 470 processes without root. Root daemons such as `WindowServer` and `kernel_task` are missing from the CPU and memory lists (the network lists do include them).
+- Per-app network traffic misses connections that open and close within a second, so the per-app numbers can add up to less than the network card's total. `nettop`'s streaming mode would catch them, but it uses more than a full core.
 - There are no per-block SoC power numbers (CPU, GPU, ANE watts). That needs IOReport and isn't built yet.
 
 ## Not built yet
@@ -126,7 +146,9 @@ Sources/MacStatus/
   Monitors/                         CPU, GPU, memory, network, connection, public IP, power, disks, processes, SMC, HID, NVMe SMART
   Views/                            the popup's SwiftUI cards and the logo (AppLogo.swift, also the app icon)
   Support/                          formatting, launch at login, location permission, low-level system helpers
-Scripts/build-app.sh                builds and signs build/MacStatus.app, icon included
+Sources/MacStatusChargeHelper/      the root LaunchDaemon behind the charge limit (--install / --uninstall)
+Sources/ChargeLimitKit/             what the app and the helper share: paths, the socket protocol
+Scripts/build-app.sh                builds and signs build/MacStatus.app, icon and charge helper included
 Scripts/install.sh                  builds, installs into an Applications folder and starts it
 ```
 

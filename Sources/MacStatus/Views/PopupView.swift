@@ -10,6 +10,7 @@ struct PopupContent: View {
     let history: StatsHistory
     var onRefresh: () -> Void = {}
     var onQuit: () -> Void = {}
+    var chargeActions = ChargeLimitActions()
 
     var body: some View {
         VStack(spacing: 10) {
@@ -22,12 +23,12 @@ struct PopupContent: View {
                 GPUCard(gpu: snapshot.gpu, history: history.gpu)
             }
             MemoryCard(memory: snapshot.memory)
-            ProcessesCard(topCPU: snapshot.topCPU, topMemory: snapshot.topMemory,
-                          topDownload: snapshot.topDownload, topUpload: snapshot.topUpload)
-            EnergyCard(energy: snapshot.energy)
+            EnergyCard(energy: snapshot.energy, chargeLimit: snapshot.chargeLimit, chargeActions: chargeActions)
             NetworkCard(network: snapshot.network, connection: snapshot.connection,
                         uploadHistory: history.upload, downloadHistory: history.download)
             DisksCard(disks: snapshot.disks)
+            ProcessesCard(topCPU: snapshot.topCPU, topMemory: snapshot.topMemory,
+                          topDownload: snapshot.topDownload, topUpload: snapshot.topUpload)
         }
         .padding(14)
         .frame(width: PopupMetrics.width)
@@ -50,7 +51,9 @@ struct PopupView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             PopupContent(snapshot: store.snapshot, history: store.history,
-                         onRefresh: { store.refresh() }, onQuit: onQuit)
+                         onRefresh: { store.refresh() }, onQuit: onQuit,
+                         chargeActions: ChargeLimitActions(setLimit: { store.setChargeLimit($0) },
+                                                           install: { store.installChargeHelper() }))
                 .background(GeometryReader { Color.clear.preference(key: ContentHeightKey.self, value: $0.size.height) })
         }
         .frame(width: PopupMetrics.width, height: min(contentHeight, maxHeight))

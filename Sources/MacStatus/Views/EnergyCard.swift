@@ -3,6 +3,8 @@ import SwiftUI
 /// Charging = green, discharging = red, plugged in (not charging) = blue.
 struct EnergyCard: View {
     let energy: EnergyStats
+    var chargeLimit: ChargeLimitState = .unknown
+    var chargeActions = ChargeLimitActions()
 
     private var stateColor: Color { Theme.color(for: energy.state) }
 
@@ -42,6 +44,10 @@ struct EnergyCard: View {
                         footer("Temp", Fmt.temperature(energy.batteryTemperature))
                         footer(energy.state == .charging ? "To full" : "Remaining",
                                energy.minutesRemaining.map(Fmt.duration(minutes:)) ?? "—")
+                    }
+                    if chargeLimit != .unknown {
+                        Divider().overlay(Color.white.opacity(0.08))
+                        ChargeLimitRow(state: chargeLimit, energy: energy, actions: chargeActions)
                     }
                 }
             }

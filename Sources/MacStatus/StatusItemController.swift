@@ -96,6 +96,12 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         login.state = LaunchAtLogin.isEnabled ? .on : .off
         menu.addItem(login)
 
+        if ChargeHelper.isInstalled {
+            let remove = NSMenuItem(title: "Remove Charge Limit Helper…", action: #selector(removeChargeHelper), keyEquivalent: "")
+            remove.target = self
+            menu.addItem(remove)
+        }
+
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit MacStatus", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
@@ -108,6 +114,8 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     }
 
     @objc private func refresh() { store.refresh() }
+
+    @objc private func removeChargeHelper() { store.removeChargeHelper() }
 
     @objc private func toggleLaunchAtLogin() { LaunchAtLogin.toggle() }
 

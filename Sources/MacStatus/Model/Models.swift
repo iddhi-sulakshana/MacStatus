@@ -114,6 +114,16 @@ struct EnergyStats: Equatable, Sendable {
     var minutesRemaining: Int?
 }
 
+/// The battery charge limit, enforced by the root helper (`MacStatusChargeHelper`).
+enum ChargeLimitState: Equatable, Sendable {
+    case unknown                         // not checked yet, or the Mac has no battery
+    case notInstalled
+    case notResponding                   // installed, but the socket doesn't answer
+    case needsUpdate                     // an older helper is installed
+    case failed(String)                  // e.g. firmware without charging control
+    case active(limit: Int, paused: Bool) // limit 100 = off
+}
+
 struct ProcessUsage: Identifiable, Equatable, Sendable {
     var id: String { name }
     var name: String
@@ -153,6 +163,7 @@ struct SystemSnapshot: Equatable, Sendable {
     var topDownload: [NetworkProcessUsage] = []
     var topUpload: [NetworkProcessUsage] = []
     var disks: [DiskStats] = []
+    var chargeLimit: ChargeLimitState = .unknown
 }
 
 /// Rolling windows behind the sparklines.
