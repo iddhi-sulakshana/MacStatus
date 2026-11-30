@@ -9,32 +9,48 @@ public enum ChargeLimit {
     public static let launchDaemonPath = "/Library/LaunchDaemons/\(label).plist"
 
     /// Bumped whenever the helper changes, so the app can offer to update an older installed copy.
-    public static let protocolVersion = 1
+    public static let protocolVersion = 2
 
     /// 100 means no limit.
     public static let range = 20...100
     public static let off = 100
     public static let step = 5
+
+    /// Battery temperature (°C, as `AppleSmartBattery` reports it) at which charging pauses. `heatOff` = no heat limit.
+    public static let heatRange = 30...46
+    public static let heatOff = 46
+    /// Charging resumes once the battery has cooled this many degrees below the heat limit.
+    public static let heatHysteresis = 3.0
 }
 
 /// The helper's answer to every request.
 public struct ChargeLimitStatus: Codable, Equatable, Sendable {
     public var version: Int
     public var limit: Int
-    /// True while the helper is holding charging off (the battery reached the limit).
+    /// True while the helper is holding charging off, for either reason.
     public var chargingPaused: Bool
+    /// °C, `ChargeLimit.heatOff` = off. Optional so an older helper's answer still decodes (and shows as outdated).
+    public var heatLimit: Int?
+    /// True while charging is paused because the battery is too warm.
+    public var pausedForHeat: Bool?
+    /// The battery temperature the helper compared against, °C.
+    public var batteryTemperature: Double?
     /// Set when the request failed, or when this Mac's SMC has no charging control.
     public var error: String?
 
-    public init(version: Int = ChargeLimit.protocolVersion, limit: Int, chargingPaused: Bool, error: String? = nil) {
+    public init(version: Int = ChargeLimit.protocolVersion, limit: Int, chargingPaused: Bool,
+                heatLimit: Int, pausedForHeat: Bool, batteryTemperature: Double?, error: String? = nil) {
         self.version = version
         self.limit = limit
         self.chargingPaused = chargingPaused
+        self.heatLimit = heatLimit
+        self.pausedForHeat = pausedForHeat
+        self.batteryTemperature = batteryTemperature
         self.error = error
     }
 }
 
-/// One request per connection: the client writes a line (`get`, `set 80`), the helper answers with one JSON line.
+/// One request per connection: the client writes a line (`get`, `set 80`, `heat 40`), the helper answers with one JSON line.
 public enum ChargeLimitSocket {
     public static func request(_ line: String, timeout: TimeInterval = 2) -> ChargeLimitStatus? {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)

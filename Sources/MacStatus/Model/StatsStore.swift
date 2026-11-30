@@ -111,6 +111,13 @@ final class StatsStore: ObservableObject {
         }
     }
 
+    func setHeatLimit(_ celsius: Int) {
+        queue.async { [weak self] in
+            if let error = ChargeHelper.setHeatLimit(celsius) { NSLog("MacStatus: heat limit: %@", error) }
+            self?.tick()
+        }
+    }
+
     /// Installs (or updates) or removes the helper. The administrator prompt blocks, so it runs off the sampler queue.
     func installChargeHelper() { runHelperChange { ChargeHelper.install() } }
     func removeChargeHelper() { runHelperChange { ChargeHelper.uninstall() } }

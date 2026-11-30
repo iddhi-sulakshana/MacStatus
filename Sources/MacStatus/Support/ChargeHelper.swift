@@ -12,12 +12,18 @@ enum ChargeHelper {
         }
         guard status.version == ChargeLimit.protocolVersion else { return .needsUpdate }
         if let error = status.error { return .failed(error) }
-        return .active(limit: status.limit, paused: status.chargingPaused)
+        return .active(status)
     }
 
     /// nil on success, otherwise what went wrong.
     static func setLimit(_ percent: Int) -> String? {
         guard let status = ChargeLimitSocket.request("set \(percent)") else { return "The charge helper isn't running" }
+        return status.error
+    }
+
+    /// nil on success, otherwise what went wrong. `ChargeLimit.heatOff` turns the heat limit off.
+    static func setHeatLimit(_ celsius: Int) -> String? {
+        guard let status = ChargeLimitSocket.request("heat \(celsius)") else { return "The charge helper isn't running" }
         return status.error
     }
 

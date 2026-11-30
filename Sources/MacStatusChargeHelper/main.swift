@@ -11,6 +11,9 @@ import SystemConfiguration
 //   MacStatusChargeHelper --uninstall   as root: stop it (charging is turned back on) and remove its files
 //   MacStatusChargeHelper               run as the daemon (launchd does this)
 //
+// Two reasons pause charging, and either one is enough: the battery level reached the limit, or the battery
+// temperature reached the heat limit (charging resumes once it has cooled `ChargeLimit.heatHysteresis` degrees).
+//
 // It can't act while the Mac sleeps: if charging is running when the Mac goes to sleep it keeps running,
 // and the limit is applied again on wake. If charging was already paused, the SMC keeps it paused.
 
@@ -29,9 +32,16 @@ final class Daemon {
     private static let hysteresis = 2
     private static let configDirectory = "/Library/Application Support/MacStatus"
     private static let configPath = configDirectory + "/charge-limit"
+    private static let heatConfigPath = configDirectory + "/heat-limit"
 
     private let smc = ChargeSMC()
-    private var limit = Daemon.loadLimit()
+    private var limit = Daemon.loadSetting(configPath, range: ChargeLimit.range, default: 80)
+    private var heatLimit = Daemon.loadSetting(heatConfigPath, range: ChargeLimit.heatRange, default: ChargeLimit.heatOff)
+    /// Each rule's own decision; the SMC key is the OR of the two. Kept apart so that, say, a heat pause ending
+    /// inside the level rule's hysteresis band doesn't read as a level pause.
+    private var pausedForLevel = false
+    private var pausedForHeat = false
+    private var lastTemperature: Double?
     private var listener: Int32 = -1
     private var sources: [DispatchSourceProtocol] = []
 
@@ -41,7 +51,9 @@ final class Daemon {
     }
 
     func start() {
-        log("starting, limit \(limit)%")
+        // A paused SMC key at start means the previous run was holding at the limit.
+        pausedForLevel = smc?.isChargingPaused() ?? false
+        log("starting, limit \(limit)%, heat limit \(heatLimit >= ChargeLimit.heatOff ? "off" : "\(heatLimit) °C")")
         for signalNumber in [SIGTERM, SIGINT, SIGHUP] {
             signal(signalNumber, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)
@@ -64,23 +76,36 @@ final class Daemon {
         listen()
     }
 
-    /// Pauses charging at or above the limit, resumes it `hysteresis` points below, keeps the current state in between.
+    /// Level rule: pause at or above the limit, resume `hysteresis` points below, keep the previous decision in between.
+    /// Heat rule: pause at or above the heat limit, resume `heatHysteresis` degrees below.
     func evaluate() {
-        guard let smc, smc.supportsChargeControl, let percent = Self.batteryPercent() else { return }
-        let paused = smc.isChargingPaused()
-        let shouldPause: Bool
+        guard let smc, smc.supportsChargeControl else { return }
+        let battery = Self.battery()
+        lastTemperature = battery.temperature
+
         if limit >= ChargeLimit.off {
-            shouldPause = false
-        } else if percent >= limit {
-            shouldPause = true
-        } else if percent <= limit - Self.hysteresis {
-            shouldPause = false
-        } else {
-            shouldPause = paused ?? false
+            pausedForLevel = false
+        } else if let percent = battery.percent {
+            if percent >= limit { pausedForLevel = true } else if percent <= limit - Self.hysteresis { pausedForLevel = false }
         }
+
+        if heatLimit >= ChargeLimit.heatOff {
+            pausedForHeat = false
+        } else if let temperature = battery.temperature {
+            if temperature >= Double(heatLimit) {
+                pausedForHeat = true
+            } else if temperature <= Double(heatLimit) - ChargeLimit.heatHysteresis {
+                pausedForHeat = false
+            }
+        }
+
+        let shouldPause = pausedForLevel || pausedForHeat
+        let paused = smc.isChargingPaused()
         guard paused != shouldPause else { return }
+        let reason = [pausedForLevel ? "level" : nil, pausedForHeat ? "heat" : nil].compactMap { $0 }.joined(separator: "+")
+        let reading = "\(battery.percent.map { "\($0)%" } ?? "?"), \(battery.temperature.map { String(format: "%.1f °C", $0) } ?? "?")"
         if smc.setChargingPaused(shouldPause) {
-            log("\(shouldPause ? "paused" : "resumed") charging at \(percent)% (limit \(limit)%)")
+            log(shouldPause ? "paused charging (\(reason)) at \(reading)" : "resumed charging at \(reading)")
         } else {
             log("failed to \(shouldPause ? "pause" : "resume") charging")
         }
@@ -132,19 +157,33 @@ final class Daemon {
                 error = "Only the logged-in user can change the charge limit"
             } else if words.count == 2, let value = Int(words[1]), ChargeLimit.range.contains(value) {
                 limit = value
-                Self.saveLimit(value)
+                Self.saveSetting(value, to: Self.configPath)
                 log("limit set to \(value)%")
                 evaluate()
             } else {
                 error = "The limit must be between \(ChargeLimit.range.lowerBound) and \(ChargeLimit.range.upperBound)"
             }
-        case "set":
+        case "heat" where error == nil:
+            var uid: uid_t = 0, gid: gid_t = 0
+            if getpeereid(client, &uid, &gid) != 0 || !Self.mayChangeLimit(uid) {
+                error = "Only the logged-in user can change the heat limit"
+            } else if words.count == 2, let value = Int(words[1]), ChargeLimit.heatRange.contains(value) {
+                heatLimit = value
+                Self.saveSetting(value, to: Self.heatConfigPath)
+                log("heat limit set to \(value >= ChargeLimit.heatOff ? "off" : "\(value) °C")")
+                evaluate()
+            } else {
+                error = "The heat limit must be between \(ChargeLimit.heatRange.lowerBound) and \(ChargeLimit.heatRange.upperBound) °C"
+            }
+        case "set", "heat":
             break
         default:
             error = "Unknown request"
         }
 
-        let status = ChargeLimitStatus(limit: limit, chargingPaused: smc?.isChargingPaused() ?? false, error: error)
+        let status = ChargeLimitStatus(limit: limit, chargingPaused: smc?.isChargingPaused() ?? false,
+                                       heatLimit: heatLimit, pausedForHeat: pausedForHeat,
+                                       batteryTemperature: lastTemperature ?? Self.battery().temperature, error: error)
         if let data = try? JSONEncoder().encode(status) {
             _ = ChargeLimitSocket.writeAll(client, String(decoding: data, as: UTF8.self) + "\n")
         }
@@ -160,33 +199,40 @@ final class Daemon {
 
     // MARK: State
 
-    private static func batteryPercent() -> Int? {
+    /// Percent, and temperature in °C: the same `AppleSmartBattery` values the app's energy card shows.
+    private static func battery() -> (percent: Int?, temperature: Double?) {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
-        guard service != 0 else { return nil }
+        guard service != 0 else { return (nil, nil) }
         defer { IOObjectRelease(service) }
-        func int(_ key: String) -> Int? {
-            (IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber)?.intValue
+        func number(_ key: String) -> NSNumber? {
+            IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber
         }
-        guard let current = int("CurrentCapacity") else { return nil }
-        // Apple Silicon reports percent directly; Intel reports mAh against MaxCapacity.
-        let maximum = int("MaxCapacity") ?? 100
-        return maximum > 100 ? current * 100 / maximum : current
+        var percent: Int?
+        if let current = number("CurrentCapacity")?.intValue {
+            // Apple Silicon reports percent directly; Intel reports mAh against MaxCapacity.
+            let maximum = number("MaxCapacity")?.intValue ?? 100
+            percent = maximum > 100 ? current * 100 / maximum : current
+        }
+        // Hundredths of a degree. Implausible readings are dropped rather than acted on.
+        let temperature = number("Temperature").map { $0.doubleValue / 100 }.flatMap { (0...90).contains($0) ? $0 : nil }
+        return (percent, temperature)
     }
 
-    private static func loadLimit() -> Int {
-        guard let text = try? String(contentsOfFile: configPath, encoding: .utf8),
+    private static func loadSetting(_ path: String, range: ClosedRange<Int>, default fallback: Int) -> Int {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8),
               let value = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-              ChargeLimit.range.contains(value) else { return 80 }
+              range.contains(value) else { return fallback }
         return value
     }
 
-    private static func saveLimit(_ value: Int) {
+    private static func saveSetting(_ value: Int, to path: String) {
         try? FileManager.default.createDirectory(atPath: configDirectory, withIntermediateDirectories: true)
-        try? "\(value)\n".write(toFile: configPath, atomically: true, encoding: .utf8)
+        try? "\(value)\n".write(toFile: path, atomically: true, encoding: .utf8)
     }
 
     fileprivate static func removeConfig() {
         try? FileManager.default.removeItem(atPath: configPath)
+        try? FileManager.default.removeItem(atPath: heatConfigPath)
         try? FileManager.default.removeItem(atPath: configDirectory) // only succeeds when empty
     }
 }

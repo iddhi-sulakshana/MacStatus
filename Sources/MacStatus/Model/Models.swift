@@ -1,3 +1,4 @@
+import ChargeLimitKit
 import Foundation
 
 struct CPUStats: Equatable, Sendable {
@@ -121,7 +122,7 @@ enum ChargeLimitState: Equatable, Sendable {
     case notResponding                   // installed, but the socket doesn't answer
     case needsUpdate                     // an older helper is installed
     case failed(String)                  // e.g. firmware without charging control
-    case active(limit: Int, paused: Bool) // limit 100 = off
+    case active(ChargeLimitStatus)
 }
 
 struct ProcessUsage: Identifiable, Equatable, Sendable {

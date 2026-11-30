@@ -24,7 +24,7 @@ The menu bar item shows the **live system power draw** and **CPU temperature** s
 | **Header** | The MacStatus logo, chip name and core count, the connected charger, the system's thermal state, **Refresh** and **Quit** |
 | **CPU** and **GPU** | Utilisation with a short history, user / system split, performance and efficiency cores, GPU memory and core count, temperatures |
 | **Memory** | Used and total, memory pressure, and a bar split into app, wired, compressed and cached |
-| **Energy and power** | Battery level and power, charger input and rating, total system draw, battery health, cycle count, temperature, time remaining or time to full, and the **charge limit** slider (see below) |
+| **Energy and power** | Battery level and power, charger input and rating, total system draw, battery health, cycle count, temperature, time remaining or time to full, and the **charge limit** and **heat limit** sliders (see below) |
 | **Network** | Connection type (Wi-Fi, Ethernet, VPN), download and upload speed with a shared history chart, traffic totals. On Wi-Fi: network name, signal, channel and band, link rate; on Ethernet: adapter and link speed. **Public** IP, ISP, ASN and location, and **local** IP and subnet, router, DNS and MAC address. Click an address to copy it |
 | **Disks** | One card per connected disk: name, model, capacity used, read and write speed, temperature |
 | **Top processes** | The five busiest apps by CPU, by memory, by download and by upload. Rows are grouped by app bundle |
@@ -45,13 +45,15 @@ The right-click menu has **Refresh Now**, **Launch at Login**, **Remove Charge L
 
 The slider at the bottom of the energy card stops charging at a level you pick, from 20% to 100% in steps of 5 (100% = no limit). Once the battery reaches the limit, charging pauses and the Mac runs from the charger, so the level holds. Charging resumes when the battery drops 2% below the limit.
 
+The **heat limit** slider below it pauses charging when the battery gets warm, from 30 to 45 °C (all the way right = off, the default). It compares against the same battery temperature the card shows under **Temp**, and resumes once the battery has cooled 3 °C. Charging is paused whenever either limit says so. The heat check reacts within about a minute, because `AppleSmartBattery` updates its temperature about that often.
+
 Pausing charging means writing the SMC, which needs root, so the first time you click **Set Up…** macOS asks for an administrator password. That installs a small helper, `MacStatusChargeHelper`, as a LaunchDaemon:
 
 | File | What it is |
 | --- | --- |
 | `/Library/PrivilegedHelperTools/dev.iddhi.MacStatus.ChargeHelper` | the helper, copied out of the app bundle |
 | `/Library/LaunchDaemons/dev.iddhi.MacStatus.ChargeHelper.plist` | keeps it running |
-| `/Library/Application Support/MacStatus/charge-limit` | the limit you picked |
+| `/Library/Application Support/MacStatus/charge-limit`, `heat-limit` | the limits you picked |
 | `/var/run/dev.iddhi.MacStatus.ChargeHelper.sock` | how the app talks to it. Anyone can read the status; only the logged-in user can change the limit |
 | `/var/log/dev.iddhi.MacStatus.ChargeHelper.log` | a line each time it pauses or resumes charging |
 

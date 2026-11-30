@@ -53,6 +53,7 @@ struct PopupView: View {
             PopupContent(snapshot: store.snapshot, history: store.history,
                          onRefresh: { store.refresh() }, onQuit: onQuit,
                          chargeActions: ChargeLimitActions(setLimit: { store.setChargeLimit($0) },
+                                                           setHeatLimit: { store.setHeatLimit($0) },
                                                            install: { store.installChargeHelper() }))
                 .background(GeometryReader { Color.clear.preference(key: ContentHeightKey.self, value: $0.size.height) })
         }
