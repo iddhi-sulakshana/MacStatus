@@ -27,32 +27,46 @@ struct ProcessesCard: View {
         }
     }
 
+    /// Rows per column, the same as the monitors' `limit`. Every column always takes this many row heights, so the
+    /// card (and the popover) doesn't resize when a list grows from, say, 3 to 5 entries.
+    private static let slots = 5
+
     private func column<Row: Identifiable & NamedRow>(title: String, tint: Color, rows: [Row], empty: String = "Sampling…",
                                                       value: @escaping (Row) -> String,
                                                       fraction: @escaping (Row) -> Double) -> some View {
         let peak = rows.map(fraction).max() ?? 1
         return VStack(alignment: .leading, spacing: 6) {
             Text(title.uppercased()).font(.system(size: 9, weight: .bold)).tracking(0.8).foregroundStyle(tint)
-            if rows.isEmpty {
-                Text(empty).font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
-            }
             ForEach(rows) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(row.name).font(.system(size: 11)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 2)
-                        Text(value(row)).font(.value(10, weight: .semibold)).foregroundStyle(Theme.secondaryText)
+                slot(name: row.name, value: value(row), fill: peak > 0 ? fraction(row) / peak : 0, tint: tint)
+            }
+            ForEach(rows.count..<max(rows.count, Self.slots), id: \.self) { index in
+                // Same view as a real row, hidden, so it takes exactly one row's height.
+                slot(name: " ", value: " ", fill: 0, tint: tint)
+                    .hidden()
+                    .overlay(alignment: .topLeading) {
+                        if index == 0 {
+                            Text(empty).font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
+                        }
                     }
-                    GeometryReader { geometry in
-                        Capsule().fill(tint.opacity(0.75))
-                            .frame(width: geometry.size.width * CGFloat(peak > 0 ? fraction(row) / peak : 0))
-                    }
-                    .frame(height: 2.5)
-                    .background(Capsule().fill(Color.white.opacity(0.07)))
-                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func slot(name: String, value: String, fill: Double, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(name).font(.system(size: 11)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 2)
+                Text(value).font(.value(10, weight: .semibold)).foregroundStyle(Theme.secondaryText)
+            }
+            GeometryReader { geometry in
+                Capsule().fill(tint.opacity(0.75)).frame(width: geometry.size.width * CGFloat(fill))
+            }
+            .frame(height: 2.5)
+            .background(Capsule().fill(Color.white.opacity(0.07)))
+        }
     }
 }
 
