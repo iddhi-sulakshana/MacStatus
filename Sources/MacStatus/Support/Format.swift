@@ -6,12 +6,14 @@ enum Fmt {
         let units = ["B/s", "KB/s", "MB/s", "GB/s"]
         var value = max(0, bytesPerSecond)
         var unit = 0
-        while value >= 1000, unit < units.count - 1 {
+        // The cut-offs sit at the rounding points, so 999.7 KB/s becomes "1.0 MB/s" rather than "1000 KB/s" and
+        // 9.97 MB/s "10 MB/s" rather than "10.0 MB/s": the text is never wider than "888 MB/s", which the menu bar sizes for.
+        while value >= 999.5, unit < units.count - 1 {
             value /= 1000
             unit += 1
         }
         if unit == 0 { return "\(Int(value)) \(units[0])" }
-        return value >= 10 ? String(format: "%.0f %@", value, units[unit]) : String(format: "%.1f %@", value, units[unit])
+        return value >= 9.95 ? String(format: "%.0f %@", value, units[unit]) : String(format: "%.1f %@", value, units[unit])
     }
 
     /// Amounts of traffic, decimal: "340 MB", "12.3 GB".
@@ -70,7 +72,7 @@ enum Fmt {
     /// Menu bar form: "18W", "5.9W".
     static func compactWatts(_ value: Double?) -> String {
         guard let value else { return "--W" }
-        return value < 10 ? String(format: "%.1fW", value) : String(format: "%.0fW", value)
+        return value < 9.95 ? String(format: "%.1fW", value) : String(format: "%.0fW", value)
     }
 
     static func temperature(_ value: Double?) -> String {
